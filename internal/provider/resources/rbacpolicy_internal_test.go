@@ -138,3 +138,21 @@ func TestUniqueAttributeValidator(t *testing.T) {
 		})
 	}
 }
+
+func TestOrderByPriorKeepsItemOrderWithoutOneToOneKeys(t *testing.T) {
+	s := types.StringValue
+	for _, tc := range []struct {
+		name  string
+		items []types.String
+		prior []types.String
+	}{
+		{"repeated item key", []types.String{s("b"), s("a"), s("b")}, []types.String{s("a"), s("b")}},
+		{"unknown prior key", []types.String{s("b"), s("a")}, []types.String{s("a"), types.StringUnknown()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := orderByPrior(tc.items, tc.prior, stringKey, nil); !reflect.DeepEqual(got, tc.items) {
+				t.Fatalf("got %v, want %v", got, tc.items)
+			}
+		})
+	}
+}

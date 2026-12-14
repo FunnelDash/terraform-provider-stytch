@@ -228,22 +228,33 @@ var objectAsOptions = basetypes.ObjectAsOptions{
 
 // orderByPrior returns items with those whose key appears in prior first, in prior's
 // order, followed by the rest in their original order. nested, when set, orders an
-// item's children against the prior item it was matched with.
-func orderByPrior[T any](items, prior []T, key func(T) string, nested func(item *T, prior T)) []T {
+// item's children against the prior item it was matched with. Items keep their
+// original order when a key repeats in items or is unknown in prior, since neither
+// matches one-to-one.
+func orderByPrior[T any](items, prior []T, key func(T) types.String, nested func(item *T, prior T)) []T {
 	if len(prior) == 0 {
 		return items
 	}
 	index := make(map[string]int, len(items))
 	for i, item := range items {
-		index[key(item)] = i
+		index[key(item).ValueString()] = i
+	}
+	if len(index) != len(items) {
+		return items
+	}
+	for _, p := range prior {
+		if key(p).IsUnknown() {
+			return items
+		}
 	}
 	out := make([]T, 0, len(items))
 	for _, p := range prior {
-		i, ok := index[key(p)]
+		k := key(p).ValueString()
+		i, ok := index[k]
 		if !ok {
 			continue
 		}
-		delete(index, key(p))
+		delete(index, k)
 		item := items[i]
 		if nested != nil {
 			nested(&item, p)
@@ -251,18 +262,18 @@ func orderByPrior[T any](items, prior []T, key func(T) string, nested func(item 
 		out = append(out, item)
 	}
 	for _, item := range items {
-		if _, ok := index[key(item)]; ok {
+		if _, ok := index[key(item).ValueString()]; ok {
 			out = append(out, item)
 		}
 	}
 	return out
 }
 
-func stringKey(s types.String) string                  { return s.ValueString() }
-func permissionKey(p rbacPolicyPermissionModel) string { return p.ResourceID.ValueString() }
-func roleKey(r rbacPolicyRoleModel) string             { return r.RoleID.ValueString() }
-func resourceKey(r rbacPolicyResourceModel) string     { return r.ResourceID.ValueString() }
-func scopeKey(s rbacPolicyScopeModel) string           { return s.Scope.ValueString() }
+func stringKey(s types.String) types.String                  { return s }
+func permissionKey(p rbacPolicyPermissionModel) types.String { return p.ResourceID }
+func roleKey(r rbacPolicyRoleModel) types.String             { return r.RoleID }
+func resourceKey(r rbacPolicyResourceModel) types.String     { return r.ResourceID }
+func scopeKey(s rbacPolicyScopeModel) types.String           { return s.Scope }
 
 func orderPermissions(items, prior []rbacPolicyPermissionModel) []rbacPolicyPermissionModel {
 	return orderByPrior(items, prior, permissionKey, func(item *rbacPolicyPermissionModel, p rbacPolicyPermissionModel) {
