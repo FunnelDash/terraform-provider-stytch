@@ -1,10 +1,8 @@
 package resources
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +17,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
-	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/stytchauth/stytch-management-go/v3/pkg/api"
 	"github.com/stytchauth/stytch-management-go/v3/pkg/models/projects"
@@ -555,63 +552,16 @@ func (r *rbacPolicyResource) Configure(ctx context.Context, req resource.Configu
 	r.client = providerClients.Management
 }
 
-func (r *rbacPolicyResource) UpgradeState(ctx context.Context) map[int64]resource.StateUpgrader {
-	var current resource.SchemaResponse
-	r.Schema(ctx, resource.SchemaRequest{}, &current)
+func (r *rbacPolicyResource) UpgradeState(context.Context) map[int64]resource.StateUpgrader {
 	return map[int64]resource.StateUpgrader{
 		0: {
 			PriorSchema:   &rbacPolicyResourceLegacySchema,
-			StateUpgrader: r.upgradeRBACPolicyStateV0ToV2,
-		},
-		1: {
-			PriorSchema:   &current.Schema,
-			StateUpgrader: r.upgradeRBACPolicyStateV1ToV2,
+			StateUpgrader: r.upgradeRBACPolicyStateV0ToV1,
 		},
 	}
 }
 
-// upgradeRBACPolicyStateV1ToV2 converts the set attributes of schema version 1 to lists,
-// which share their JSON encoding. Terraform stored sets of objects in hash order, so
-// every list is sorted by key.
-func (r *rbacPolicyResource) upgradeRBACPolicyStateV1ToV2(
-	_ context.Context, req resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse,
-) {
-	sorted, err := tftypes.Transform(req.State.Raw, func(_ *tftypes.AttributePath, v tftypes.Value) (tftypes.Value, error) {
-		if !v.Type().Is(tftypes.List{}) || !v.IsKnown() || v.IsNull() {
-			return v, nil
-		}
-		var elems []tftypes.Value
-		if err := v.As(&elems); err != nil {
-			return v, err
-		}
-		slices.SortStableFunc(elems, func(a, b tftypes.Value) int { return cmp.Compare(listElementKey(a), listElementKey(b)) })
-		return tftypes.NewValue(v.Type(), elems), nil
-	})
-	if err != nil {
-		resp.Diagnostics.AddError("Failed to sort prior RBAC policy state", err.Error())
-		return
-	}
-	resp.State.Raw = sorted
-}
-
-func listElementKey(v tftypes.Value) string {
-	var key string
-	if v.Type().Is(tftypes.String) {
-		_ = v.As(&key)
-		return key
-	}
-	var attrs map[string]tftypes.Value
-	_ = v.As(&attrs)
-	for _, name := range []string{"role_id", "scope", "resource_id"} {
-		if id, ok := attrs[name]; ok {
-			_ = id.As(&key)
-			break
-		}
-	}
-	return key
-}
-
-func (r *rbacPolicyResource) upgradeRBACPolicyStateV0ToV2(
+func (r *rbacPolicyResource) upgradeRBACPolicyStateV0ToV1(
 	ctx context.Context, req resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse,
 ) {
 	if req.State == nil {
@@ -759,7 +709,7 @@ var resourceAttributes = map[string]schema.Attribute{
 // Schema defines the schema for the resource.
 func (r *rbacPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Version: 2,
+		Version: 1,
 		Description: "A role-based access control (RBAC) policy for an environment. Supports both B2B and Consumer projects.\n\n" +
 			"**B2B-specific fields:** stytch_member, stytch_admin, stytch_resources\n" +
 			"**Consumer-specific fields:** stytch_user\n" +

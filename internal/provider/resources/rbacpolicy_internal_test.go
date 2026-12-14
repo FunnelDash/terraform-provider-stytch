@@ -7,12 +7,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
-	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
-	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/stytchauth/stytch-management-go/v3/pkg/models/rbacpolicy"
 )
 
@@ -111,37 +107,6 @@ func TestReloadFromPolicyWithUnknownPlanValues(t *testing.T) {
 	})
 	if !reflect.DeepEqual(plan, want) {
 		t.Fatalf("got %v\nwant %v", plan, want)
-	}
-}
-
-func TestUpgradeRBACPolicyStateV1ToV2SortsByKey(t *testing.T) {
-	ctx := context.Background()
-	upgrader := (&rbacPolicyResource{}).UpgradeState(ctx)[1]
-	state := func(customRoles string) tftypes.Value {
-		raw := &tfprotov6.RawState{JSON: []byte(`{"project_slug": "project", "custom_roles": ` + customRoles + `}`)}
-		v, err := raw.Unmarshal(upgrader.PriorSchema.Type().TerraformType(ctx))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-
-	req := resource.UpgradeStateRequest{State: &tfsdk.State{Schema: *upgrader.PriorSchema, Raw: state(`[
-		{"role_id": "viewer", "permissions": [{"resource_id": "doc", "actions": ["write", "read"]}, {"resource_id": "card", "actions": ["read"]}]},
-		{"role_id": "admin", "permissions": []}
-	]`)}}
-	resp := resource.UpgradeStateResponse{State: tfsdk.State{Schema: *upgrader.PriorSchema}}
-	upgrader.StateUpgrader(ctx, req, &resp)
-	if resp.Diagnostics.HasError() {
-		t.Fatal(resp.Diagnostics)
-	}
-
-	want := state(`[
-		{"role_id": "admin", "permissions": []},
-		{"role_id": "viewer", "permissions": [{"resource_id": "card", "actions": ["read"]}, {"resource_id": "doc", "actions": ["read", "write"]}]}
-	]`)
-	if !resp.State.Raw.Equal(want) {
-		t.Fatalf("got %s\nwant %s", resp.State.Raw, want)
 	}
 }
 
