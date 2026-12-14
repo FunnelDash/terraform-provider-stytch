@@ -81,14 +81,20 @@ func (m rbacPolicyModel) toPolicy(ctx context.Context) (rbacpolicy.Policy, diag.
 	// B2B fields - use rbacPolicyDefaultRoleModel and toDefaultRole() to create DefaultRole (only permissions)
 	if !m.StytchMember.IsUnknown() && !m.StytchMember.IsNull() {
 		var stytchMember rbacPolicyDefaultRoleModel
-		diags.Append(m.StytchMember.As(ctx, &stytchMember, objectAsOptions)...)
+		diags.Append(m.StytchMember.As(ctx, &stytchMember, basetypes.ObjectAsOptions{
+			UnhandledNullAsEmpty:    true,
+			UnhandledUnknownAsEmpty: true,
+		})...)
 		role := stytchMember.toDefaultRole()
 		policy.StytchMember = &role
 	}
 
 	if !m.StytchAdmin.IsUnknown() && !m.StytchAdmin.IsNull() {
 		var stytchAdmin rbacPolicyDefaultRoleModel
-		diags.Append(m.StytchAdmin.As(ctx, &stytchAdmin, objectAsOptions)...)
+		diags.Append(m.StytchAdmin.As(ctx, &stytchAdmin, basetypes.ObjectAsOptions{
+			UnhandledNullAsEmpty:    true,
+			UnhandledUnknownAsEmpty: true,
+		})...)
 		role := stytchAdmin.toDefaultRole()
 		policy.StytchAdmin = &role
 	}
@@ -96,7 +102,10 @@ func (m rbacPolicyModel) toPolicy(ctx context.Context) (rbacpolicy.Policy, diag.
 	// Consumer field - use rbacPolicyDefaultRoleModel and toDefaultRole() for default roles
 	if !m.StytchUser.IsUnknown() && !m.StytchUser.IsNull() {
 		var stytchUser rbacPolicyDefaultRoleModel
-		diags.Append(m.StytchUser.As(ctx, &stytchUser, objectAsOptions)...)
+		diags.Append(m.StytchUser.As(ctx, &stytchUser, basetypes.ObjectAsOptions{
+			UnhandledNullAsEmpty:    true,
+			UnhandledUnknownAsEmpty: true,
+		})...)
 		role := stytchUser.toDefaultRole()
 		policy.StytchUser = &role
 	}
@@ -140,163 +149,71 @@ func (m rbacPolicyModel) toPolicy(ctx context.Context) (rbacpolicy.Policy, diag.
 // reloadFromPolicy refreshes the Terraform state from an RBAC policy returned by the API.
 // This method is used after Create, Read, and Update operations to ensure the state
 // reflects the actual API response, including computed values like stytch_resources.
-//
-// The API returns items in its own order. Items whose key is already in m (the prior
-// state on Read, the plan on Create and Update) keep m's order, at every nesting level,
-// so the API order never shows up as a diff. Items not in m are appended in API order.
 func (m *rbacPolicyModel) reloadFromPolicy(ctx context.Context, p rbacpolicy.Policy) diag.Diagnostics {
 	var diags diag.Diagnostics
-
-	var d diag.Diagnostics
 
 	m.ID = types.StringValue(m.ProjectSlug.ValueString() + "." + m.EnvironmentSlug.ValueString())
 
 	// B2B fields
-	m.StytchMember, d = defaultRoleValue(ctx, p.StytchMember, m.StytchMember)
-	diags.Append(d...)
-	m.StytchAdmin, d = defaultRoleValue(ctx, p.StytchAdmin, m.StytchAdmin)
-	diags.Append(d...)
+	if p.StytchMember != nil {
+		stytchMember, diag := types.ObjectValueFrom(ctx, rbacPolicyDefaultRoleModel{}.AttributeTypes(), rbacPolicyDefaultRoleModelFrom(*p.StytchMember))
+		diags = append(diags, diag...)
+		m.StytchMember = stytchMember
+	} else {
+		m.StytchMember = types.ObjectNull(rbacPolicyDefaultRoleModel{}.AttributeTypes())
+	}
+
+	if p.StytchAdmin != nil {
+		stytchAdmin, diag := types.ObjectValueFrom(ctx, rbacPolicyDefaultRoleModel{}.AttributeTypes(), rbacPolicyDefaultRoleModelFrom(*p.StytchAdmin))
+		diags = append(diags, diag...)
+		m.StytchAdmin = stytchAdmin
+	} else {
+		m.StytchAdmin = types.ObjectNull(rbacPolicyDefaultRoleModel{}.AttributeTypes())
+	}
 
 	stytchResources := make([]rbacPolicyResourceModel, len(p.StytchResources))
 	for i, r := range p.StytchResources {
 		stytchResources[i] = rbacPolicyResourceModelFrom(r)
 	}
-	var priorStytchResources []rbacPolicyResourceModel
-	diags.Append(m.StytchResources.ElementsAs(ctx, &priorStytchResources, true)...)
-	m.StytchResources, d = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyResourceModel{}.AttributeTypes()}, orderResources(stytchResources, priorStytchResources))
-	diags.Append(d...)
+	stytchResourceList, diag := types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyResourceModel{}.AttributeTypes()}, stytchResources)
+	diags = append(diags, diag...)
+	m.StytchResources = stytchResourceList
 
 	// Consumer field
-	m.StytchUser, d = defaultRoleValue(ctx, p.StytchUser, m.StytchUser)
-	diags.Append(d...)
+	if p.StytchUser != nil {
+		stytchUser, diag := types.ObjectValueFrom(ctx, rbacPolicyDefaultRoleModel{}.AttributeTypes(), rbacPolicyDefaultRoleModelFrom(*p.StytchUser))
+		diags = append(diags, diag...)
+		m.StytchUser = stytchUser
+	} else {
+		m.StytchUser = types.ObjectNull(rbacPolicyDefaultRoleModel{}.AttributeTypes())
+	}
 
 	// Shared fields
 	customRoles := make([]rbacPolicyRoleModel, len(p.CustomRoles))
 	for i, r := range p.CustomRoles {
 		customRoles[i] = rbacPolicyRoleModelFrom(r)
 	}
-	var priorRoles []rbacPolicyRoleModel
-	diags.Append(m.CustomRoles.ElementsAs(ctx, &priorRoles, true)...)
-	m.CustomRoles, d = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyRoleModel{}.AttributeTypes()}, orderRoles(customRoles, priorRoles))
-	diags.Append(d...)
+	customRoleList, diag := types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyRoleModel{}.AttributeTypes()}, customRoles)
+	diags = append(diags, diag...)
+	m.CustomRoles = customRoleList
 
 	customResources := make([]rbacPolicyResourceModel, len(p.CustomResources))
 	for i, r := range p.CustomResources {
 		customResources[i] = rbacPolicyResourceModelFrom(r)
 	}
-	var priorResources []rbacPolicyResourceModel
-	diags.Append(m.CustomResources.ElementsAs(ctx, &priorResources, true)...)
-	m.CustomResources, d = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyResourceModel{}.AttributeTypes()}, orderResources(customResources, priorResources))
-	diags.Append(d...)
+	customResourceList, diag := types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyResourceModel{}.AttributeTypes()}, customResources)
+	diags = append(diags, diag...)
+	m.CustomResources = customResourceList
 
 	customScopes := make([]rbacPolicyScopeModel, len(p.CustomScopes))
 	for i, s := range p.CustomScopes {
 		customScopes[i] = rbacPolicyScopeModelFrom(s)
 	}
-	var priorScopes []rbacPolicyScopeModel
-	diags.Append(m.CustomScopes.ElementsAs(ctx, &priorScopes, true)...)
-	m.CustomScopes, d = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyScopeModel{}.AttributeTypes()}, orderScopes(customScopes, priorScopes))
-	diags.Append(d...)
+	customScopeList, diag := types.ListValueFrom(ctx, types.ObjectType{AttrTypes: rbacPolicyScopeModel{}.AttributeTypes()}, customScopes)
+	diags = append(diags, diag...)
+	m.CustomScopes = customScopeList
 
 	return diags
-}
-
-// defaultRoleValue builds a default role object from the API, with its permissions in prior's order.
-func defaultRoleValue(ctx context.Context, r *rbacpolicy.DefaultRole, prior types.Object) (types.Object, diag.Diagnostics) {
-	attrTypes := rbacPolicyDefaultRoleModel{}.AttributeTypes()
-	if r == nil {
-		return types.ObjectNull(attrTypes), nil
-	}
-	var diags diag.Diagnostics
-	role := rbacPolicyDefaultRoleModelFrom(*r)
-	if !prior.IsNull() && !prior.IsUnknown() {
-		var priorRole rbacPolicyDefaultRoleModel
-		diags.Append(prior.As(ctx, &priorRole, objectAsOptions)...)
-		role.Permissions = orderPermissions(role.Permissions, priorRole.Permissions)
-	}
-	value, d := types.ObjectValueFrom(ctx, attrTypes, role)
-	diags.Append(d...)
-	return value, diags
-}
-
-// objectAsOptions decodes null and unknown values as empty, so a plan, which has
-// unknown values for computed attributes, can be decoded into the model structs.
-var objectAsOptions = basetypes.ObjectAsOptions{
-	UnhandledNullAsEmpty:    true,
-	UnhandledUnknownAsEmpty: true,
-}
-
-// orderByPrior returns items with those whose key appears in prior first, in prior's
-// order, followed by the rest in their original order. nested, when set, orders an
-// item's children against the prior item it was matched with. Items keep their
-// original order when a key repeats in items or is unknown in prior, since neither
-// matches one-to-one.
-func orderByPrior[T any](items, prior []T, key func(T) types.String, nested func(item *T, prior T)) []T {
-	if len(prior) == 0 {
-		return items
-	}
-	index := make(map[string]int, len(items))
-	for i, item := range items {
-		index[key(item).ValueString()] = i
-	}
-	if len(index) != len(items) {
-		return items
-	}
-	for _, p := range prior {
-		if key(p).IsUnknown() {
-			return items
-		}
-	}
-	out := make([]T, 0, len(items))
-	for _, p := range prior {
-		k := key(p).ValueString()
-		i, ok := index[k]
-		if !ok {
-			continue
-		}
-		delete(index, k)
-		item := items[i]
-		if nested != nil {
-			nested(&item, p)
-		}
-		out = append(out, item)
-	}
-	for _, item := range items {
-		if _, ok := index[key(item).ValueString()]; ok {
-			out = append(out, item)
-		}
-	}
-	return out
-}
-
-func stringKey(s types.String) types.String                  { return s }
-func permissionKey(p rbacPolicyPermissionModel) types.String { return p.ResourceID }
-func roleKey(r rbacPolicyRoleModel) types.String             { return r.RoleID }
-func resourceKey(r rbacPolicyResourceModel) types.String     { return r.ResourceID }
-func scopeKey(s rbacPolicyScopeModel) types.String           { return s.Scope }
-
-func orderPermissions(items, prior []rbacPolicyPermissionModel) []rbacPolicyPermissionModel {
-	return orderByPrior(items, prior, permissionKey, func(item *rbacPolicyPermissionModel, p rbacPolicyPermissionModel) {
-		item.Actions = orderByPrior(item.Actions, p.Actions, stringKey, nil)
-	})
-}
-
-func orderRoles(items, prior []rbacPolicyRoleModel) []rbacPolicyRoleModel {
-	return orderByPrior(items, prior, roleKey, func(item *rbacPolicyRoleModel, p rbacPolicyRoleModel) {
-		item.Permissions = orderPermissions(item.Permissions, p.Permissions)
-	})
-}
-
-func orderResources(items, prior []rbacPolicyResourceModel) []rbacPolicyResourceModel {
-	return orderByPrior(items, prior, resourceKey, func(item *rbacPolicyResourceModel, p rbacPolicyResourceModel) {
-		item.AvailableActions = orderByPrior(item.AvailableActions, p.AvailableActions, stringKey, nil)
-	})
-}
-
-func orderScopes(items, prior []rbacPolicyScopeModel) []rbacPolicyScopeModel {
-	return orderByPrior(items, prior, scopeKey, func(item *rbacPolicyScopeModel, p rbacPolicyScopeModel) {
-		item.Permissions = orderPermissions(item.Permissions, p.Permissions)
-	})
 }
 
 // uniqueAttribute rejects a list of objects in which two elements have the same
